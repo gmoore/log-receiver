@@ -1,0 +1,488 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>o19a Log Receiver Dashboard</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    .log-error { color: #ef4444; }
+    .log-warn { color: #f59e0b; }
+    .log-info { color: #3b82f6; }
+    .log-log { color: #6b7280; }
+    .transcript-user { background-color: #dbeafe; }
+    .transcript-assistant { background-color: #dcfce7; }
+    .expandable-row { cursor: pointer; }
+    .expanded-content { display: none; }
+    .expanded .expanded-content { display: table-row; }
+  </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+  <!-- API Key Modal -->
+  <div id="apiKeyModal" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 hidden">
+    <div class="bg-white rounded-lg p-8 max-w-md w-full mx-4">
+      <h2 class="text-2xl font-bold mb-4">Enter API Key</h2>
+      <p class="text-gray-600 mb-4">Please enter your API key to access the dashboard.</p>
+      <input
+        type="password"
+        id="apiKeyInput"
+        class="w-full border border-gray-300 rounded px-4 py-2 mb-4 focus:outline-none focus:ring-2 focus:ring-blue-500"
+        placeholder="Enter API key..."
+      />
+      <div id="apiKeyError" class="text-red-500 text-sm mb-4 hidden">Invalid API key. Please try again.</div>
+      <button
+        onclick="submitApiKey()"
+        class="w-full bg-blue-500 text-white rounded px-4 py-2 hover:bg-blue-600 transition"
+      >
+        Submit
+      </button>
+    </div>
+  </div>
+
+  <div id="mainContent" class="hidden">
+    <!-- Header -->
+    <header class="bg-white shadow">
+      <div class="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+        <div class="flex justify-between items-center">
+          <div>
+            <h1 class="text-3xl font-bold text-gray-900">o19a Log Receiver</h1>
+            <p class="text-gray-600 mt-1">Real-time log monitoring dashboard</p>
+          </div>
+          <div class="text-right">
+            <div class="text-sm text-gray-600">Total Sessions: <span id="totalSessions" class="font-bold">0</span></div>
+            <div class="text-sm text-gray-600">Total Logs: <span id="totalLogs" class="font-bold">0</span></div>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="max-w-7xl mx-auto px-4 py-6 sm:px-6 lg:px-8">
+      <!-- Filters -->
+      <div class="bg-white rounded-lg shadow p-6 mb-6">
+        <h2 class="text-xl font-semibold mb-4">Filters</h2>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Hostname</label>
+            <select
+              id="hostnameFilter"
+              class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onchange="applyFilters()"
+            >
+              <option value="">All Hostnames</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Session ID</label>
+            <select
+              id="sessionFilter"
+              class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onchange="applyFilters()"
+            >
+              <option value="">All Sessions</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Type</label>
+            <select
+              id="typeFilter"
+              class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onchange="applyFilters()"
+            >
+              <option value="">All Types</option>
+              <option value="log">Log</option>
+              <option value="transcript">Transcript</option>
+            </select>
+          </div>
+          <div>
+            <label class="block text-sm font-medium text-gray-700 mb-2">Level</label>
+            <select
+              id="levelFilter"
+              class="w-full border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              onchange="applyFilters()"
+            >
+              <option value="">All Levels</option>
+              <option value="error">Error</option>
+              <option value="warn">Warn</option>
+              <option value="info">Info</option>
+              <option value="log">Log</option>
+            </select>
+          </div>
+        </div>
+        <div class="mt-4">
+          <label class="block text-sm font-medium text-gray-700 mb-2">Search Message</label>
+          <div class="flex gap-2">
+            <input
+              type="text"
+              id="searchInput"
+              class="flex-1 border border-gray-300 rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500"
+              placeholder="Search in messages..."
+              onkeyup="if(event.key === 'Enter') applyFilters()"
+            />
+            <button
+              onclick="applyFilters()"
+              class="bg-blue-500 text-white px-6 py-2 rounded hover:bg-blue-600 transition"
+            >
+              Search
+            </button>
+            <button
+              onclick="clearFilters()"
+              class="bg-gray-300 text-gray-700 px-6 py-2 rounded hover:bg-gray-400 transition"
+            >
+              Clear
+            </button>
+            <button
+              onclick="toggleAutoRefresh()"
+              id="autoRefreshBtn"
+              class="bg-green-500 text-white px-6 py-2 rounded hover:bg-green-600 transition"
+            >
+              Auto-Refresh: ON
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Log Table -->
+      <div class="bg-white rounded-lg shadow overflow-hidden">
+        <div class="px-6 py-4 border-b border-gray-200 flex justify-between items-center">
+          <h2 class="text-xl font-semibold">Log Entries</h2>
+          <div class="text-sm text-gray-600">
+            Showing <span id="entryCount" class="font-bold">0</span> entries
+            <button
+              onclick="loadLogs()"
+              class="ml-4 text-blue-500 hover:text-blue-700 transition"
+            >
+              🔄 Refresh
+            </button>
+          </div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="min-w-full divide-y divide-gray-200">
+            <thead class="bg-gray-50">
+              <tr>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Timestamp</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Hostname</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Session</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Type</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Level</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Process</th>
+                <th class="px-6 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Message</th>
+              </tr>
+            </thead>
+            <tbody id="logTableBody" class="bg-white divide-y divide-gray-200">
+              <tr>
+                <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+                  Loading logs...
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <script>
+    // Global state
+    let apiKey = sessionStorage.getItem('o19a_api_key');
+    let autoRefresh = true;
+    let refreshInterval = null;
+
+    // Initialize
+    window.onload = function() {
+      if (!apiKey) {
+        showApiKeyModal();
+      } else {
+        init();
+      }
+    };
+
+    function showApiKeyModal() {
+      document.getElementById('apiKeyModal').classList.remove('hidden');
+      document.getElementById('apiKeyInput').focus();
+    }
+
+    function submitApiKey() {
+      const input = document.getElementById('apiKeyInput').value.trim();
+      if (!input) {
+        document.getElementById('apiKeyError').classList.remove('hidden');
+        return;
+      }
+
+      apiKey = input;
+      sessionStorage.setItem('o19a_api_key', apiKey);
+
+      // Test API key by fetching stats
+      fetchWithAuth('/api/v1/stats')
+        .then(data => {
+          document.getElementById('apiKeyModal').classList.add('hidden');
+          document.getElementById('apiKeyError').classList.add('hidden');
+          init();
+        })
+        .catch(err => {
+          document.getElementById('apiKeyError').classList.remove('hidden');
+          sessionStorage.removeItem('o19a_api_key');
+          apiKey = null;
+        });
+    }
+
+    function init() {
+      document.getElementById('mainContent').classList.remove('hidden');
+      loadSessions();
+      loadLogs();
+      loadStats();
+      startAutoRefresh();
+
+      // Keyboard shortcuts
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'r' || e.key === 'R') {
+          if (!e.target.matches('input, textarea')) {
+            loadLogs();
+          }
+        }
+        if (e.key === 'c' || e.key === 'C') {
+          if (!e.target.matches('input, textarea')) {
+            clearFilters();
+          }
+        }
+      });
+    }
+
+    function fetchWithAuth(url) {
+      return fetch(url, {
+        headers: {
+          'X-O19-API-Key': apiKey
+        }
+      }).then(res => {
+        if (res.status === 401) {
+          throw new Error('Unauthorized');
+        }
+        return res.json();
+      });
+    }
+
+    function loadSessions() {
+      fetchWithAuth('/api/v1/sessions')
+        .then(data => {
+          const hostnameFilter = document.getElementById('hostnameFilter');
+          const sessionFilter = document.getElementById('sessionFilter');
+
+          // Get current selections
+          const currentHostname = hostnameFilter.value;
+          const currentSession = sessionFilter.value;
+
+          // Get unique hostnames
+          const hostnames = [...new Set(data.sessions.map(s => s.hostname))];
+
+          // Update hostname dropdown
+          hostnameFilter.innerHTML = '<option value="">All Hostnames</option>';
+          hostnames.forEach(hostname => {
+            const option = document.createElement('option');
+            option.value = hostname;
+            option.textContent = hostname;
+            if (hostname === currentHostname) option.selected = true;
+            hostnameFilter.appendChild(option);
+          });
+
+          // Update session dropdown
+          sessionFilter.innerHTML = '<option value="">All Sessions</option>';
+          data.sessions.forEach(session => {
+            const option = document.createElement('option');
+            option.value = session.session_id;
+            option.textContent = `${session.session_id.substring(0, 8)}... (${session.entry_count} entries)`;
+            if (session.session_id === currentSession) option.selected = true;
+            sessionFilter.appendChild(option);
+          });
+        })
+        .catch(err => {
+          console.error('Failed to load sessions:', err);
+        });
+    }
+
+    function loadStats() {
+      fetchWithAuth('/api/v1/stats')
+        .then(data => {
+          document.getElementById('totalSessions').textContent = data.total_sessions;
+          document.getElementById('totalLogs').textContent = data.total_entries;
+        })
+        .catch(err => {
+          console.error('Failed to load stats:', err);
+        });
+    }
+
+    function loadLogs() {
+      const params = new URLSearchParams();
+
+      const hostname = document.getElementById('hostnameFilter').value;
+      const sessionId = document.getElementById('sessionFilter').value;
+      const type = document.getElementById('typeFilter').value;
+      const level = document.getElementById('levelFilter').value;
+      const search = document.getElementById('searchInput').value.trim();
+
+      if (hostname) params.append('hostname', hostname);
+      if (sessionId) params.append('session_id', sessionId);
+      if (type) params.append('type', type);
+      if (level) params.append('level', level);
+      if (search) params.append('search', search);
+      params.append('limit', '500');
+
+      fetchWithAuth(`/api/v1/logs?${params.toString()}`)
+        .then(data => {
+          displayLogs(data.entries);
+          document.getElementById('entryCount').textContent = data.count;
+        })
+        .catch(err => {
+          console.error('Failed to load logs:', err);
+          document.getElementById('logTableBody').innerHTML = `
+            <tr>
+              <td colspan="7" class="px-6 py-8 text-center text-red-500">
+                Failed to load logs. Please check your API key and try again.
+              </td>
+            </tr>
+          `;
+        });
+    }
+
+    function displayLogs(entries) {
+      const tbody = document.getElementById('logTableBody');
+
+      if (entries.length === 0) {
+        tbody.innerHTML = `
+          <tr>
+            <td colspan="7" class="px-6 py-8 text-center text-gray-500">
+              No log entries found. Try adjusting your filters.
+            </td>
+          </tr>
+        `;
+        return;
+      }
+
+      tbody.innerHTML = entries.map((entry, index) => {
+        const timestamp = new Date(entry.timestamp).toLocaleString();
+        const sessionShort = entry.session_id.substring(0, 8) + '...';
+        const levelClass = `log-${entry.level || 'log'}`;
+        const hasData = entry.data && Object.keys(entry.data).length > 0;
+
+        let messageDisplay = entry.message || '';
+        let rowClass = '';
+
+        // Special handling for transcript entries
+        if (entry.type === 'transcript' && entry.data && entry.data.role) {
+          const role = entry.data.role;
+          rowClass = role === 'user' ? 'transcript-user' : 'transcript-assistant';
+          messageDisplay = `<span class="font-semibold">[${role}]</span> ${messageDisplay}`;
+        }
+
+        return `
+          <tr class="expandable-row ${rowClass}" onclick="toggleRow(${index})">
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${timestamp}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+              <button onclick="filterByHostname('${entry.hostname}'); event.stopPropagation();" class="text-blue-500 hover:underline">
+                ${entry.hostname}
+              </button>
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+              <button onclick="filterBySession('${entry.session_id}'); event.stopPropagation();" class="text-blue-500 hover:underline">
+                ${sessionShort}
+              </button>
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-900">
+              <span class="px-2 py-1 text-xs rounded ${entry.type === 'transcript' ? 'bg-purple-100 text-purple-800' : 'bg-gray-100 text-gray-800'}">
+                ${entry.type}
+              </span>
+            </td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm ${levelClass} font-medium">${entry.level || '-'}</td>
+            <td class="px-6 py-4 whitespace-nowrap text-sm text-gray-500">${entry.process || '-'}</td>
+            <td class="px-6 py-4 text-sm text-gray-900">
+              ${messageDisplay}
+              ${hasData ? '<span class="text-xs text-gray-500 ml-2">📋</span>' : ''}
+            </td>
+          </tr>
+          ${hasData ? `
+          <tr id="expanded-${index}" class="expanded-content bg-gray-50">
+            <td colspan="7" class="px-6 py-4">
+              <div class="text-xs">
+                <strong>Additional Data:</strong>
+                <pre class="mt-2 bg-white p-3 rounded border border-gray-200 overflow-x-auto">${JSON.stringify(entry.data, null, 2)}</pre>
+              </div>
+            </td>
+          </tr>
+          ` : ''}
+        `;
+      }).join('');
+    }
+
+    function toggleRow(index) {
+      const expandedRow = document.getElementById(`expanded-${index}`);
+      if (expandedRow) {
+        expandedRow.parentElement.classList.toggle('expanded');
+      }
+    }
+
+    function filterByHostname(hostname) {
+      document.getElementById('hostnameFilter').value = hostname;
+      applyFilters();
+    }
+
+    function filterBySession(sessionId) {
+      document.getElementById('sessionFilter').value = sessionId;
+      applyFilters();
+    }
+
+    function applyFilters() {
+      loadLogs();
+    }
+
+    function clearFilters() {
+      document.getElementById('hostnameFilter').value = '';
+      document.getElementById('sessionFilter').value = '';
+      document.getElementById('typeFilter').value = '';
+      document.getElementById('levelFilter').value = '';
+      document.getElementById('searchInput').value = '';
+      loadLogs();
+    }
+
+    function toggleAutoRefresh() {
+      autoRefresh = !autoRefresh;
+      const btn = document.getElementById('autoRefreshBtn');
+
+      if (autoRefresh) {
+        btn.textContent = 'Auto-Refresh: ON';
+        btn.classList.remove('bg-gray-500');
+        btn.classList.add('bg-green-500');
+        startAutoRefresh();
+      } else {
+        btn.textContent = 'Auto-Refresh: OFF';
+        btn.classList.remove('bg-green-500');
+        btn.classList.add('bg-gray-500');
+        stopAutoRefresh();
+      }
+    }
+
+    function startAutoRefresh() {
+      if (refreshInterval) clearInterval(refreshInterval);
+      if (autoRefresh) {
+        refreshInterval = setInterval(() => {
+          loadLogs();
+          loadStats();
+          loadSessions();
+        }, 5000);
+      }
+    }
+
+    function stopAutoRefresh() {
+      if (refreshInterval) {
+        clearInterval(refreshInterval);
+        refreshInterval = null;
+      }
+    }
+
+    // Allow Enter key in API key modal
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !document.getElementById('apiKeyModal').classList.contains('hidden')) {
+        submitApiKey();
+      }
+    });
+  </script>
+</body>
+</html>
